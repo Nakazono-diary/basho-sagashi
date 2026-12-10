@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>場所さがし</title>
+<style>
+  :root{
+    --bg:#ECEBE6; --card:#FFFFFF; --green:#2F5D50; --text:#22302B; --sub:#5C625E;
+    --line:#D6D4CC; --ok:#2F5D50; --warn:#7A4A1E;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{background:var(--bg);color:var(--text);
+    font-family:"BIZ UDPGothic","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+    display:flex;flex-direction:column;}
+  header{background:var(--green);color:#fff;padding:10px 16px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;}
+  header h1{font-size:20px;font-weight:700;}
+  header p{font-size:13px;opacity:.9;}
+  .search{padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);}
+  .search label{display:block;font-size:14px;color:var(--sub);margin-bottom:6px;}
+  gmp-place-autocomplete{width:100%;font-size:18px;}
+  .hint{font-size:13px;color:var(--sub);margin-top:6px;}
+  #map{flex:1;min-height:320px;}
+  .result{background:var(--card);border-top:1px solid var(--line);padding:12px 16px 16px;}
+  .place-name{font-size:16px;font-weight:700;margin-bottom:8px;min-height:1.3em;}
+  .row{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;}
+  .row .lbl{width:5.5em;font-size:14px;color:var(--sub);flex-shrink:0;}
+  .row .val{flex:1;min-width:12em;font-size:16px;font-family:ui-monospace,Consolas,monospace;
+    background:#F6F5F1;border:1px solid var(--line);border-radius:8px;padding:10px 12px;word-break:break-all;
+    -webkit-user-select:all;user-select:all;}
+  button{font:inherit;font-size:16px;font-weight:700;border:none;border-radius:10px;padding:12px 18px;cursor:pointer;
+    background:var(--green);color:#fff;min-width:6.5em;}
+  button:disabled{background:#B9B8B1;cursor:default;}
+  button.all{width:100%;font-size:18px;padding:16px;margin:4px 0 6px;}
+  input.addr{font-family:inherit;color:var(--text);-webkit-user-select:text;user-select:text;}
+  .msg{font-size:14px;margin-top:10px;min-height:1.4em;color:var(--ok);}
+  .msg.err{color:#A33A2A;}
+  .foot{font-size:12px;color:var(--sub);margin-top:10px;line-height:1.7;}
+  a.open{color:var(--green);font-weight:700;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title">場所さがし</h1>
+  <p>住所や建物の名前で探して、座標とリンクをコピーする道具です</p>
+</header>
+
+<div class="search">
+  <label for="ac">① 住所や建物の名前を打って、出てきた候補を選んでください</label>
+  <div id="ac-box"></div>
+  <p class="hint">② 地図をおしてピンの位置を直せます（ピンを指でずらしてもかまいません）</p>
+</div>
+
+<div id="map"></div>
+
+<div class="result">
+  <div class="place-name" id="name">まだ場所を選んでいません</div>
+  <button id="copy-all" class="all" disabled>まとめてコピー（住所・座標・リンク）</button>
+  <div class="row">
+    <span class="lbl">住所</span>
+    <input class="val addr" id="addr" type="text" placeholder="場所を選ぶと出ます（直せます）" disabled>
+    <button id="copy-addr" disabled>コピー</button>
+  </div>
+  <div class="row">
+    <span class="lbl">座標</span>
+    <span class="val" id="latlng">―</span>
+    <button id="copy-latlng" disabled>コピー</button>
+  </div>
+  <div class="row">
+    <span class="lbl">リンク</span>
+    <span class="val" id="url">―</span>
+    <button id="copy-url" disabled>コピー</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <p class="foot">
+    ③［まとめてコピー］を押して、使いたい所に貼ってください。1つずつコピーすることもできます。<br>
+    <a class="open" id="open" href="#" target="_blank" rel="noopener noreferrer" hidden>Google マップで開いて確かめる</a><br>
+    この道具は何も覚えません。
+  </p>
+</div>
+
+<script>
+  // ===== 設定 =====
+  // ここだけ自分のプロジェクトに合わせて書き換える
+  const API_KEY = "ここに新しいキー";              // このプロジェクト用に作ったキー（サイトの住所だけに絞る）
+  const MAP_ID  = "DEMO_MAP_ID";                   // 本番は Google Cloud で作った地図の ID に
+  const HOME    = { lat: 34.7025, lng: 135.4959 }; // 最初の場所（今は大阪駅のあたり）
+  const TITLE   = "場所さがし";                    // 画面の題
+  const HEAD    = "【場所】";                      // まとめてコピーの1行目
+
+  // Google の決まった読み込み方（ブートストラップ ローダー）
+  (g=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await (a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})
+  ({ key: API_KEY, v: "weekly", language: "ja", region: "JP" });
+
+  // ===== 画面の部品 =====
+  const $ = id => document.getElementById(id);
+  document.title = TITLE; $("title").textContent = TITLE;
+  let map, marker, current = null, currentName = "";
+
+  function fmt(n){ return n.toFixed(6); }
+  function linkOf(p){ return `https://www.google.com/maps?q=${fmt(p.lat)},${fmt(p.lng)}`; }
+
+  // Google の住所「日本、〒530-0001 大阪府大阪市…」から、国名と郵便番号を取る
+  function cleanAddr(a){
+    return (a || "").replace(/^日本[、,]\s*/, "").replace(/^〒?\s*\d{3}-?\d{4}\s*/, "").trim();
+  }
+
+  // まとめてコピーの形（貼る先が読む形に合わせて変えてよい）
+  function bundleOf(){
+    const lines = [HEAD];
+    if (currentName) lines.push(`名前：${currentName}`);   // 検索で選んだときだけ(地図をおしたときは出さない)
+    const a = $("addr").value.trim();
+    if (a) lines.push(`住所：${a}`);
+    lines.push(`座標：${fmt(current.lat)}, ${fmt(current.lng)}`);
+    lines.push(`リンク：${linkOf(current)}`);
+    return lines.join("\n");
+  }
+
+  let geocoder = null, addrTicket = 0;
+  async function fillAddr(p, given){
+    const t = ++addrTicket;
+    $("addr").disabled = false;
+    if (given){ $("addr").value = cleanAddr(given); return; }
+    $("addr").value = "";
+    $("addr").placeholder = "住所をさがしています…";
+    try{
+      const { results } = await geocoder.geocode({ location: p, language: "ja" });
+      if (t !== addrTicket) return;                       // もっと新しい場所が選ばれた
+      const r = results && results.find(x => !x.types.includes("plus_code")) || (results && results[0]);
+      $("addr").value = r ? cleanAddr(r.formatted_address) : "";
+      $("addr").placeholder = r ? "" : "住所が見つかりませんでした（手で打てます）";
+    }catch(e){
+      if (t === addrTicket) $("addr").placeholder = "住所が見つかりませんでした（手で打てます）";
+    }
+  }
+
+  function show(p, name, addr){
+    current = p;
+    currentName = name || "";
+    fillAddr(p, addr);
+    $("copy-all").disabled = false;
+    $("copy-addr").disabled = false;
+    $("name").textContent = name || "地図でえらんだ場所";
+    $("latlng").textContent = `${fmt(p.lat)}, ${fmt(p.lng)}`;
+    $("url").textContent = linkOf(p);
+    $("copy-latlng").disabled = false;
+    $("copy-url").disabled = false;
+    $("open").href = linkOf(p);
+    $("open").hidden = false;
+    $("msg").textContent = "";
+  }
+
+  function say(text, err){
+    const m = $("msg"); m.textContent = text; m.classList.toggle("err", !!err);
+  }
+
+  // 昔ながらのコピー（https でない開き方＝スマホでファイルを直接開いたときなど）
+  function copyOld(text){
+    const t = document.createElement("textarea");
+    t.value = text; t.setAttribute("readonly", "");
+    t.style.position = "fixed"; t.style.top = "0"; t.style.left = "0"; t.style.opacity = "0";
+    document.body.appendChild(t);
+    t.focus(); t.select(); t.setSelectionRange(0, text.length);
+    let ok = false;
+    try{ ok = document.execCommand("copy"); }catch(e){ ok = false; }
+    document.body.removeChild(t);
+    return ok;
+  }
+
+  async function copy(text, what){
+    let ok = false;
+    if (navigator.clipboard && window.isSecureContext){
+      try{ await navigator.clipboard.writeText(text); ok = true; }catch(e){ ok = false; }
+    }
+    if (!ok) ok = copyOld(text);
+    if (ok) say(`${what}をコピーしました。貼ってください。`);
+    else say(`${what}をコピーできませんでした。文字を長押しして選び、コピーしてください。`, true);
+  }
+
+  $("copy-all").onclick    = () => current && copy(bundleOf(), "住所・座標・リンク");
+  $("copy-addr").onclick   = () => { const a = $("addr").value.trim(); if (a) copy(a, "住所"); else say("住所がまだありません。", true); };
+  $("copy-latlng").onclick = () => current && copy(`${fmt(current.lat)}, ${fmt(current.lng)}`, "座標");
+  $("copy-url").onclick    = () => current && copy(linkOf(current), "リンク");
+
+  // ===== 地図と検索 =====
+  async function start(){
+    try{
+      const { Map } = await google.maps.importLibrary("maps");
+      const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
+      const { PlaceAutocompleteElement } = await google.maps.importLibrary("places");
+      const { Geocoder } = await google.maps.importLibrary("geocoding");
+      geocoder = new Geocoder();
+
+      map = new Map($("map"), {
+        center: HOME, zoom: 14, mapId: MAP_ID,
+        streetViewControl: false, mapTypeControl: false, fullscreenControl: false,
+        gestureHandling: "greedy",
+      });
+
+      marker = new AdvancedMarkerElement({ map: null, gmpDraggable: true, title: "選んだ場所" });
+      marker.addListener("dragend", () => {
+        const pos = marker.position;
+        show({ lat: typeof pos.lat === "function" ? pos.lat() : pos.lat,
+               lng: typeof pos.lng === "function" ? pos.lng() : pos.lng });
+      });
+
+      // 地図をおすと、そこにピン
+      map.addListener("click", e => {
+        const p = { lat: e.latLng.lat(), lng: e.latLng.lng() };
+        marker.position = p; marker.map = map;
+        show(p);
+      });
+
+      // 検索の欄（候補が出る）
+      const ac = new PlaceAutocompleteElement({ includedRegionCodes: ["jp"] });
+      ac.id = "ac";
+      $("ac-box").appendChild(ac);
+      ac.addEventListener("gmp-select", async ({ placePrediction }) => {
+        try{
+          const place = placePrediction.toPlace();
+          await place.fetchFields({ fields: ["displayName", "formattedAddress", "location"] });
+          const p = { lat: place.location.lat(), lng: place.location.lng() };
+          map.setCenter(p); map.setZoom(18);
+          marker.position = p; marker.map = map;
+          show(p, place.displayName || place.formattedAddress, place.formattedAddress);
+        }catch(e){
+          say("場所を読めませんでした。もう一度選ぶか、地図をおしてください。", true);
+        }
+      });
+    }catch(e){
+      say("地図を読めませんでした。インターネットにつながっているか確かめて、開き直してください。", true);
+    }
+  }
+  start();
+</script>
+</body>
+</html>
