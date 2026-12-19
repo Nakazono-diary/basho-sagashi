@@ -33,6 +33,7 @@
     background:var(--green);color:#fff;min-width:6.5em;}
   button:disabled{background:#B9B8B1;cursor:default;}
   button.all{width:100%;font-size:18px;padding:16px;margin:4px 0 6px;}
+  button.back{width:100%;background:#fff;color:var(--green);border:2px solid var(--green);margin:0 0 6px;}
   input.addr{font-family:inherit;color:var(--text);-webkit-user-select:text;user-select:text;}
   .msg{font-size:14px;margin-top:10px;min-height:1.4em;color:var(--ok);}
   .msg.err{color:#A33A2A;}
@@ -58,6 +59,7 @@
 <div class="result">
   <div class="place-name" id="name">まだ場所を選んでいません</div>
   <button id="copy-all" class="all" disabled>まとめてコピー（住所・座標・リンク）</button>
+  <button id="back" class="back" type="button">◀ 日記にもどる（この画面を閉じる）</button>
   <div class="row">
     <span class="lbl">住所</span>
     <input class="val addr" id="addr" type="text" placeholder="場所を選ぶと出ます（直せます）" disabled>
@@ -178,11 +180,16 @@
       try{ await navigator.clipboard.writeText(text); ok = true; }catch(e){ ok = false; }
     }
     if (!ok) ok = copyOld(text);
-    if (ok) say(`${what}をコピーしました。貼ってください。`);
+    if (ok) say(`${what}をコピーしました。［日記にもどる］を押して、貼ってください。`);
     else say(`${what}をコピーできませんでした。文字を長押しして選び、コピーしてください。`, true);
   }
 
   $("copy-all").onclick    = () => current && copy(bundleOf(), "住所・座標・リンク");
+  // 日記は「別の画面」でこのページを開くので、閉じれば日記にもどる。閉じられないときは、戻り方を出す
+  $("back").onclick = () => {
+    window.close();
+    setTimeout(() => say("この画面は自分で閉じられませんでした。スマホの戻る（◀）か、上の × で閉じると日記にもどります。", true), 400);
+  };
   $("copy-addr").onclick   = () => { const a = $("addr").value.trim(); if (a) copy(a, "住所"); else say("住所がまだありません。", true); };
   $("copy-latlng").onclick = () => current && copy(`${fmt(current.lat)}, ${fmt(current.lng)}`, "座標");
   $("copy-url").onclick    = () => current && copy(linkOf(current), "リンク");
