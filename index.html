@@ -132,7 +132,10 @@
       $("addr").value = r ? cleanAddr(r.formatted_address) : "";
       $("addr").placeholder = r ? "" : "住所が見つかりませんでした（手で打てます）";
     }catch(e){
-      if (t === addrTicket) $("addr").placeholder = "住所が見つかりませんでした（手で打てます）";
+      // わけ(REQUEST_DENIED など)も出す。キーや窓口の設定を確かめるため
+      const why = (e && (e.code || e.name)) || "";
+      if (t === addrTicket) $("addr").placeholder = `住所が見つかりませんでした${why ? "・" + why : ""}（手で打てます）`;
+      console.warn("住所さがし", e);
     }
   }
 
@@ -189,7 +192,7 @@
     try{
       const { Map } = await google.maps.importLibrary("maps");
       const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
-      const { PlaceAutocompleteElement } = await google.maps.importLibrary("places");
+      const { PlaceAutocompleteElement, Place } = await google.maps.importLibrary("places");
       const { Geocoder } = await google.maps.importLibrary("geocoding");
       geocoder = new Geocoder();
 
@@ -207,10 +210,24 @@
       });
 
       // 地図をおすと、そこにピン
-      map.addListener("click", e => {
+      // お店などのマークをおしたときは、検索で選んだときと同じく、そのお店の名前・住所・座標を読む
+      map.addListener("click", async e => {
         const p = { lat: e.latLng.lat(), lng: e.latLng.lng() };
         marker.position = p; marker.map = map;
-        show(p);
+        if (!e.placeId){ show(p); return; }
+        e.stop();                                         // Google の吹き出しは出さない(下の欄に出す)
+        const ticket = ++addrTicket;
+        $("addr").value = ""; $("addr").placeholder = "お店の情報を読んでいます…";
+        try{
+          const place = new Place({ id: e.placeId });
+          await place.fetchFields({ fields: ["displayName", "formattedAddress", "location"] });
+          if (ticket !== addrTicket) return;              // もっと新しい場所が選ばれた
+          const q = place.location ? { lat: place.location.lat(), lng: place.location.lng() } : p;
+          marker.position = q;
+          show(q, place.displayName || "", place.formattedAddress || null);
+        }catch(err){
+          if (ticket === addrTicket) show(p);
+        }
       });
 
       // 検索の欄（候補が出る）
